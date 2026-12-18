@@ -172,6 +172,8 @@ class TestMozLz4AndMatching(unittest.TestCase):
 class TestSessionParsingAndBackup(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self._prev_bridge_dir = os.environ.get("ZEN_COMPANION_BRIDGE_DIR")
+        os.environ["ZEN_COMPANION_BRIDGE_DIR"] = self.tmp.name
         self.profile_dir = Path(self.tmp.name) / "profile"
         (self.profile_dir / "sessionstore-backups").mkdir(parents=True)
         session = make_sample_session()
@@ -181,6 +183,10 @@ class TestSessionParsingAndBackup(unittest.TestCase):
         )
 
     def tearDown(self):
+        if self._prev_bridge_dir is None:
+            os.environ.pop("ZEN_COMPANION_BRIDGE_DIR", None)
+        else:
+            os.environ["ZEN_COMPANION_BRIDGE_DIR"] = self._prev_bridge_dir
         self.tmp.cleanup()
 
     def test_snapshot_filters_empty_tabs_and_resolves_folders(self):

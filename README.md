@@ -4,22 +4,26 @@ Search for tabs & Spaces in, and export sidebar bookmarks from, **Zen Browser** 
 
 Inspired by [Arc Browser Companion](https://github.com/April-June-August/Arc-Browser-Companion), built with a **cross-platform OS strategy architecture** (macOS, Linux, Windows), an **Alfred 5 workflow**, and an **optional real-time WebExtension bridge**.
 
+---
+
 ## Highlights
 
 1. **Instant Tab & Space Search**: Search across Spaces, Essentials, Pinned Tabs (including nested Zen Folders), and Unpinned Tabs with context-aware active-Space prioritization (`⭕️`).
 2. **HTML Bookmark Export**: Export your entire Zen sidebar (Spaces, nested Folders, Essentials, Pinned & Unpinned tabs) to a standard Netscape Bookmark HTML file importable into any browser.
 3. **Quit Confirmation**: Optional hotkey / CLI command showing live open window and tab counts before quitting Zen.
-4. **Hybrid Architecture (Zero-Extension + Optional Real-Time Bridge)**:
-   - **Works out of the box** with zero browser extensions and zero third-party Python dependencies (pure-Python `mozLz40` decoder reading `recovery.jsonlz4` & `zen-sessions.jsonlz4`).
-   - **Optional Companion Extension** (`companion-extension/`) upgrades to 0 ms live tab state, exact tab-ID switching, and silent background tab closing.
+4. **Hybrid Architecture (Zero-Extension Default + Optional Real-Time Bridge)**:
+   - **Works out of the box** with just the Alfred workflow — zero browser extensions and zero third-party Python dependencies (pure-Python `mozLz40` decoder reading `recovery.jsonlz4` & `zen-sessions.jsonlz4`).
+   - **Optional Companion Extension** (`companion-extension/`) upgrades tab switching from URL-bar automation to direct `browser.tabs` control (~20 ms instant switching, 0 ms live tabs, and silent background tab closing).
 5. **OS-Independent with Platform Strategies** (`workflow/scripts/platform_strategy.py`): Automatically detects **macOS**, **Linux** (X11 & Wayland, native & Flatpak/Snap), and **Windows**, selecting the right strategy for profile discovery, IPC transport, clipboard, window focus, tab/Space switching, and native dialogs.
+
+---
 
 ## Features
 
 - Search across multiple Zen windows, Spaces, and nested Folders
 - Support for all Zen tab types: **Essentials**, **Pinned Tabs**, **Folder Tabs**, and **Unpinned Tabs**
 - **Space navigation** support (empty query lists Spaces immediately)
-- Context-aware ordering (active Space & its tabs prioritized with `⭕️`)
+- Context-aware ordering (active Space & its tabs prioritized on top with `⭕️`)
 - Configurable **Tokenized** or **Substring** match mode with CJK & Japanese dakuten NFC normalization
 - Optional result **caching** with configurable TTL and `⌘↩` cache flush
 - Full **HTML bookmark export** preserving Spaces, nested Folders, Essentials, and Unpinned tabs
@@ -31,21 +35,55 @@ Inspired by [Arc Browser Companion](https://github.com/April-June-August/Arc-Bro
   - `⌘↩` Flush cache (when cache is enabled)
 - **Quit confirmation** displaying open window & tab counts
 
-## Installation
+---
 
-### macOS (Alfred 5 Workflow)
+## Quick Start
 
-1. Build the `.alfredworkflow` package (or download from Releases):
+### macOS (Alfred 5 Workflow — Standalone, No Browser Extension Required)
+
+1. Clone and build the `.alfredworkflow` package:
    ```bash
+   git clone https://github.com/chuan2984/zen_browser_companion.git
+   cd zen_browser_companion
    make workflow
    ```
-2. Double-click `dist/Zen-Browser-Companion.alfredworkflow` to install in Alfred 5.
-3. For zero-extension Space & Tab switching on macOS, grant **Alfred** Accessibility permission in **System Settings → Privacy & Security → Accessibility**.
-4. *(Optional)* Install the [Companion Extension](companion-extension/README.md) for 0 ms live tab tracking and silent background tab closing.
+2. Install it into Alfred:
+   ```bash
+   open dist/Zen-Browser-Companion.alfredworkflow
+   ```
+3. In Alfred's **Configure Workflow** dialog:
+   - Choose a directory for **Back Up Tabs To** (e.g., `~/Downloads`).
+   - Leave **Zen App** on **Auto-detect** (works with `Zen`, `Zen Browser`, and `Twilight`) and **Zen Profile Path** blank.
+4. Grant **Alfred** Accessibility permission in **System Settings → Privacy & Security → Accessibility** (required for zero-extension Space and tab switching).
 
-### Cross-Platform CLI (macOS, Linux, Windows)
+### Optional Upgrade: Instant (~20 ms) Tab Switching via Companion WebExtension
 
-All scripts in `workflow/scripts/` work directly as standalone Python 3.8+ CLI tools with zero pip dependencies (easily hooked into **Rofi**, **Wofi**, **Ulauncher**, **Flow Launcher**, or shell scripts):
+Unlike Arc, Zen (Firefox-based) does not expose an AppleScript API for tabs. Standalone mode switches tabs via Zen's URL bar (`⌘L` → `% <url>` → `↩`) and reads session files flushed every ~15s.
+
+Installing the optional lightweight WebExtension removes both limitations:
+- **~20 ms exact tab switching** via `browser.tabs.update()` (no URL-bar flash, handles duplicate URLs, auto-switches Spaces)
+- **0 ms live tab discovery** (newly opened tabs appear immediately)
+- **Silent background tab closing** (`⌥↩` closes tabs without switching focus)
+
+Setup takes ~1 minute:
+```bash
+# 1. Build the extension package
+make xpi
+
+# 2. Register the native messaging host (macOS, Linux, Windows)
+python3 companion-extension/native-host/install_host.py
+```
+Then load the extension in Zen:
+- **Zen Twilight / unsigned allowed**: Open `about:config` → set `xpinstall.signatures.required` to `false` → open `about:addons` → drag-and-drop `dist/zen-companion-bridge.xpi`.
+- **Quick temporary test**: Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `companion-extension/manifest.json`.
+
+No Alfred changes are required — the workflow auto-detects the running bridge automatically. See [`companion-extension/README.md`](companion-extension/README.md) for details and uninstall steps.
+
+---
+
+## Cross-Platform CLI (macOS, Linux, Windows)
+
+Every script in `workflow/scripts/` works directly as a standalone Python 3.8+ CLI tool with zero external packages — ready to plug into **Rofi**, **Wofi**, **Ulauncher**, **Flow Launcher**, or shell scripts:
 
 ```bash
 # Search tabs & Spaces (plain text or Alfred JSON)
@@ -59,6 +97,8 @@ python3 workflow/scripts/backup.py -v -o ~/Downloads
 python3 workflow/scripts/quit_confirm.py
 ```
 
+---
+
 ## Platform Strategy Matrix
 
 OS detection runs automatically via `platform_strategy.detect_os()` and dispatches to `MacOSStrategy`, `LinuxStrategy`, or `WindowsStrategy`:
@@ -67,11 +107,13 @@ OS detection runs automatically via `platform_strategy.detect_os()` and dispatch
 |---|---|---|---|
 | **Zen Profiles** | `~/Library/Application Support/zen` | `~/.zen`, `~/.config/zen`, Flatpak, Snap | `%APPDATA%\zen` |
 | **Bridge IPC** | `0600` Unix domain socket | `0600` Unix domain socket | `127.0.0.1` TCP + 256-bit random token |
-| **Window / App Focus** | AppleScript / `System Events` | `hyprctl`, `swaymsg`, `wmctrl`, `xdotool` | PowerShell `AppActivate` |
+| **Window / App Focus** | `ps` + AppleScript / `System Events` | `hyprctl`, `swaymsg`, `wmctrl`, `xdotool` | PowerShell `AppActivate` |
 | **Space Switch (Fallback)** | Zen `Spaces` menu bar click | `wtype` / `xdotool` workspace shortcut | PowerShell `SendKeys` workspace shortcut |
 | **Tab Switch (Fallback)** | Clipboard-safe `⌘L` + `% <url>` | `wl-copy`/`xclip` + `Ctrl+L` `% <url>` | PowerShell clipboard + `Ctrl+L` `% <url>` |
 | **Quit Confirmation Dialog** | Native `osascript` alert | `zenity` / `kdialog` / TTY fallback | Win32 `MessageBoxW` (`ctypes`) |
 | **Native Messaging Install** | `~/Library/Application Support/Mozilla/NativeMessagingHosts` | `~/.mozilla/native-messaging-hosts` (+ Flatpak) | `HKCU\Software\Mozilla\NativeMessagingHosts` |
+
+---
 
 ## Alfred Configuration
 
@@ -91,13 +133,26 @@ OS detection runs automatically via `platform_strategy.detect_os()` and dispatch
 | `Backup Keyword` | Activation keyword for HTML export | `backupzen` |
 | `Back Up Tabs To` | Directory for HTML exports | User-defined |
 
+---
+
+## Usage
+
+- Type `zentabs` (or press your configured search hotkey) to list Spaces and search open/pinned/essential tabs. Press `↩` to jump straight to the tab or Space.
+- Type `backupzen` to export all Spaces, nested Folders, Essentials, Pinned and Unpinned tabs into a timestamped Netscape Bookmark `.html` file, with a **Show in Finder** prompt.
+- Press your configured **Quit Zen** hotkey while Zen is focused to see an open window & tab count confirmation dialog before quitting.
+
+---
+
 ## Development & Tests
 
 ```bash
-make test      # Run unit test suite (pure Python unittest)
+make test      # Run unit test suite (pure Python stdlib unittest)
 make workflow  # Package dist/Zen-Browser-Companion.alfredworkflow
 make xpi       # Package dist/zen-companion-bridge.xpi
+make clean     # Remove build artifacts and __pycache__
 ```
+
+---
 
 ## Privacy
 
