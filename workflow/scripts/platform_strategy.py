@@ -159,19 +159,21 @@ class MacOSStrategy(PlatformStrategy):
         return Path.home() / "Library" / "Caches" / APP_ID
 
     def _running_apps(self) -> List[str]:
+        """Fast process scan via `ps` (~30ms) instead of slow System Events AppleScript (~150ms)."""
         try:
             proc = subprocess.run(
-                [
-                    "/usr/bin/osascript",
-                    "-e",
-                    'tell application "System Events" to get name of every application process',
-                ],
+                ["/bin/ps", "-axo", "comm"],
                 capture_output=True,
                 text=True,
-                timeout=3,
+                timeout=2,
             )
             if proc.returncode == 0:
-                return [name.strip() for name in proc.stdout.split(",") if name.strip()]
+                found: List[str] = []
+                out = proc.stdout
+                for candidate in self.APP_CANDIDATES:
+                    if f"/{candidate}.app/" in out:
+                        found.append(candidate)
+                return found
         except Exception:
             pass
         return []
@@ -264,20 +266,27 @@ end tell
         target = app_name or self.detect_zen_app()
         if not target:
             return False
-        self.activate_zen(target)
-        if window_index > 0:
-            self.focus_window(window_index, target)
         if active_space_name and active_space_name == space_name:
+            if window_index > 0:
+                self.activate_zen(target)
+                self.focus_window(window_index, target)
+            else:
+                self.activate_zen(target)
             return True
 
         escaped_app = _escape_applescript(target)
         escaped_space = _escape_applescript(space_name)
-        # Zen populates non-active workspaces dynamically on Spaces menu popupshowing.
-        # Opening the Spaces menu triggers updateWorkspacesChangeContextMenu(), then we click the target.
+        raise_snippet = (
+            f'\n        if (count of windows) >= {window_index + 1} then perform action "AXRaise" of window {window_index + 1}'
+            if window_index > 0
+            else ""
+        )
+        # Single osascript call: activate + raise window + click Spaces menu item
         script = f'''
+tell application "{escaped_app}" to activate
 tell application "System Events"
     tell process "{escaped_app}"
-        set frontmost to true
+        set frontmost to true{raise_snippet}
         set spacesMenuItem to missing value
         repeat with mbi in menu bar items of menu bar 1
             if name of mbi is "Spaces" or name of mbi is "Workspaces" then
@@ -289,7 +298,7 @@ tell application "System Events"
             error "Spaces menu not found in Zen menu bar"
         end if
         click spacesMenuItem
-        delay 0.08
+        delay 0.04
         set foundItem to missing value
         repeat with mi in menu items of menu 1 of spacesMenuItem
             try
@@ -329,10 +338,6 @@ end tell
         if not target:
             return False
 
-        self.activate_zen(target)
-        if window_index > 0:
-            self.focus_window(window_index, target)
-
         prev_clip = self.get_clipboard()
         # Firefox/Zen URL bar '%' prefix filters exclusively to open tabs ("Switch to Tab").
         # Using clipboard paste avoids IME / non-Latin keyboard layout corruption.
@@ -340,36 +345,53 @@ end tell
         self.set_clipboard(query)
 
         escaped_app = _escape_applescript(target)
-        close_snippet = (
-            '\ndelay 0.2\nkeystroke "w" using {command down}' if close_after else ""
+        raise_snippet = (
+            f'\n        if (count of windows) >= {window_index + 1} then perform action "AXRaise" of window {window_index + 1}'
+            if window_index > 0
+            else ""
         )
+        close_snippet = (
+            '\n        delay 0.12\n        keystroke "w" using {command down}' if close_after else ""
+        )
+        # Single osascript call: activate + raise window + focus URL bar + paste + select top Switch-to-Tab result
         script = f'''
+tell application "{escaped_app}" to activate
 tell application "System Events"
     tell process "{escaped_app}"
-        set frontmost to true
-        delay 0.08
+        set frontmost to true{raise_snippet}
+        delay 0.03
         keystroke "l" using {{command down}}
-        delay 0.08
+        delay 0.03
         keystroke "v" using {{command down}}
-        delay 0.25
+        delay 0.12
         key code 125 -- Down arrow selects the top Switch-to-Tab result
-        delay 0.05
+        delay 0.02
         key code 36 -- Return{close_snippet}
     end tell
 end tell
 '''
-        try:
-            res = subprocess.run(
-                ["/usr/bin/osascript", "-e", script],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            return res.returncode == 0
-        finally:
-            if prev_clip is not None:
-                time.sleep(0.1)
+        res = subprocess.run(
+            ["/usr/bin/osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        # Restore clipboard asynchronously so tab switching doesn't block on cleanup
+        if prev_clip is not None:
+            try:
+                restore = subprocess.Popen(
+                    ["/bin/sh", "-c", "sleep 0.15 && /usr/bin/pbcopy"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                if restore.stdin:
+                    restore.stdin.write(prev_clip.encode("utf-8"))
+                    restore.stdin.close()
+            except Exception:
                 self.set_clipboard(prev_clip)
+        return res.returncode == 0
 
     def show_quit_dialog(
         self, window_count: int, tab_count: int, app_name: Optional[str] = None
