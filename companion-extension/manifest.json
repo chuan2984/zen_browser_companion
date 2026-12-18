@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Zen Browser Companion Bridge",
+  "version": "1.0.0",
+  "description": "Optional real-time tab control bridge for Zen Browser Companion (instant tab search, exact tab switching, and background tab closing).",
+  "permissions": [
+    "tabs",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "zen-browser-companion@chuan2984.github.io",
+      "strict_min_version": "109.0"
+    }
+  }
+}
